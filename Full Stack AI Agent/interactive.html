@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Illustrated Transformer: From Scratch</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Warm Neutrals -->
+    <!-- Application Structure Plan: A single-page, scrollable educational journey designed to build understanding of the Transformer from the ground up. The structure is linear, starting with high-level concepts (what is a Transformer?) and progressively diving into each component (Embeddings, Positional Encoding, Attention, Encoder/Decoder blocks). The new Q&A section at the end provides a conversational layer for on-demand explanations, making the guide a truly interactive tool. This step-by-step approach with an added conversational element is ideal for a complex topic, preventing cognitive overload. Key interactions include a visual attention score simulator and dynamic charts, as well as the new LLM-powered chat feature. -->
+    <!-- Visualization & Content Choices: 
+        - Report Info: Overall Transformer Architecture -> Goal: Organize -> Viz/Presentation: HTML/CSS diagram showing Encoder/Decoder stack -> Interaction: None, static overview -> Justification: Provides a mental map for the user at the start.
+        - Report Info: Word Representation -> Goal: Inform -> Viz/Presentation: Text explanation with a simple HTML visual (Word -> [Numbers]) -> Interaction: None -> Justification: Clearly explains the input format before diving into mechanics.
+        - Report Info: Word Order (Positional Encoding) -> Goal: Inform -> Viz/Presentation: Chart.js Line Chart showing sine/cosine waves -> Interaction: Static chart -> Justification: Visualizes the mathematical concept behind maintaining word order.
+        - Report Info: Self-Attention Mechanism -> Goal: Relationships/Inform -> Viz/Presentation: Interactive HTML/CSS section where clicking a word highlights its connection to others -> Interaction: Click on a word to see its "attention" scores -> Justification: This is the core interactive element, making the abstract concept of attention tangible and intuitive.
+        - Report Info: Final Prediction -> Goal: Inform/Compare -> Viz/Presentation: Chart.js Bar Chart showing softmax output probabilities -> Interaction: Static chart -> Justification: Clearly visualizes how the model makes its final decision.
+        - New Feature: Q&A Bot -> Goal: Provide conversational support -> Viz/Presentation: A chat interface with dynamic message bubbles and a loading state. -> Interaction: User types a question and receives an LLM-powered response about the Transformer. -> Justification: This provides on-demand, contextual help and deepens user engagement by allowing them to explore specific topics beyond the core content.
+        - All code presented as commented pseudocode for clarity and framework independence.
+        - CONFIRMATION: NO SVG/Mermaid. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #FDFBF8;
+            color: #4A4A4A;
+        }
+        .code-block {
+            background-color: #2D2D2D;
+            color: #EAEAEA;
+            font-family: 'monospace';
+            font-size: 0.9em;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .code-comment {
+            color: #9E9E9E;
+        }
+        .nav-link {
+            transition: color 0.3s, border-color 0.3s;
+        }
+        .nav-link.active {
+            color: #D97706;
+            border-bottom-color: #D97706;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 350px;
+        }
+        .interactive-word {
+            cursor: pointer;
+            transition: background-color 0.3s, color 0.3s;
+            padding: 4px 8px;
+            border-radius: 6px;
+            margin: 2px;
+            display: inline-block;
+        }
+        .interactive-word:hover, .interactive-word.selected {
+            background-color: #FBBF24;
+            color: #422006;
+        }
+        .chat-container {
+            height: 400px;
+            overflow-y: auto;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            background-color: #FAFAFA;
+        }
+        .chat-message {
+            max-width: 75%;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+        }
+        .user-message {
+            background-color: #D97706;
+            color: white;
+            align-self: flex-end;
+        }
+        .bot-message {
+            background-color: #E5E7EB;
+            color: #4A4A4A;
+            align-self: flex-start;
+        }
+        #loading-indicator {
+            display: none;
+        }
+    </style>
+</head>
+<body class="antialiased leading-relaxed">
+    <header class="bg-white/80 backdrop-blur-md sticky top-0 z-50 border-b border-gray-200">
+        <nav class="container mx-auto px-6 py-4 flex justify-between items-center">
+            <h1 class="text-xl font-bold text-amber-700">The Illustrated Transformer</h1>
+            <div class="hidden md:flex space-x-6 text-sm font-medium">
+                <a href="#intro" class="nav-link border-b-2 border-transparent pb-1">Intro</a>
+                <a href="#inputs" class="nav-link border-b-2 border-transparent pb-1">Inputs</a>
+                <a href="#attention" class="nav-link border-b-2 border-transparent pb-1">Attention</a>
+                <a href="#architecture" class="nav-link border-b-2 border-transparent pb-1">Architecture</a>
+                <a href="#output" class="nav-link border-b-2 border-transparent pb-1">Output</a>
+                <a href="#llm-chat" class="nav-link border-b-2 border-transparent pb-1">Ask the AI</a>
+            </div>
+        </nav>
+    </header>
+
+    <main class="container mx-auto p-6 md:p-12">
+        
+        <section id="intro" class="mb-24 text-center scroll-mt-24">
+            <h2 class="text-4xl font-bold mb-4 text-amber-900">Transformers, From Scratch</h2>
+            <p class="max-w-3xl mx-auto text-lg text-gray-600">
+                An intuitive, step-by-step guide to the model architecture that powers modern AI. We'll build up the concepts from inputs to outputs, focusing on the "why" behind each component.
+            </p>
+        </section>
+
+        <section id="big-picture" class="mb-24 scroll-mt-24">
+            <h3 class="text-3xl font-bold mb-6 text-center text-amber-800">The Big Picture</h3>
+            <p class="max-w-3xl mx-auto text-center mb-12 text-gray-600">
+                At its core, the Transformer is an architecture designed for sequence-to-sequence tasks, like translation. It consists of two main parts: an <span class="font-semibold text-sky-700">Encoder</span> to "understand" the input sequence and a <span class="font-semibold text-rose-700">Decoder</span> to generate the output sequence. Unlike older models, it processes all words at once, using a clever mechanism called "Attention" to weigh the importance of different words.
+            </p>
+            <div class="flex flex-col md:flex-row justify-center items-center md:items-start gap-8">
+                <div class="w-full md:w-1/3 p-6 bg-sky-50 border border-sky-200 rounded-lg">
+                    <h4 class="text-2xl font-semibold mb-2 text-sky-800 text-center">Encoder</h4>
+                    <div class="space-y-3">
+                        <div class="bg-white p-3 rounded-md shadow-sm text-center">Encoder Block N</div>
+                        <div class="text-center text-gray-400">...</div>
+                        <div class="bg-white p-3 rounded-md shadow-sm text-center">Encoder Block 1</div>
+                    </div>
+                </div>
+                <div class="flex items-center justify-center text-3xl font-bold text-gray-400 p-4">→</div>
+                <div class="w-full md:w-1/3 p-6 bg-rose-50 border border-rose-200 rounded-lg">
+                    <h4 class="text-2xl font-semibold mb-2 text-rose-800 text-center">Decoder</h4>
+                    <div class="space-y-3">
+                        <div class="bg-white p-3 rounded-md shadow-sm text-center">Decoder Block N</div>
+                        <div class="text-center text-gray-400">...</div>
+                        <div class="bg-white p-3 rounded-md shadow-sm text-center">Decoder Block 1</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="inputs" class="mb-24 scroll-mt-24">
+            <h3 class="text-3xl font-bold mb-6 text-center text-amber-800">Step 1: Preparing The Inputs</h3>
+            <p class="max-w-3xl mx-auto text-center mb-12 text-gray-600">
+                Computers don't understand words, they understand numbers. The first step is to convert our input text into a numerical format that the model can process. This involves two key steps: creating word embeddings and adding positional information.
+            </p>
+            
+            <div class="grid md:grid-cols-2 gap-12 items-start">
+                <div>
+                    <h4 class="text-2xl font-semibold mb-4 text-gray-700">Word Embeddings</h4>
+                    <p class="mb-6">
+                        Each word in our vocabulary is mapped to a vector of numbers (an "embedding"). This vector isn't random; it captures the word's semantic meaning. Words with similar meanings will have similar vectors. For example, the vectors for "king" and "queen" would be closer than "king" and "apple".
+                    </p>
+                    <div class="bg-white p-6 rounded-lg shadow-md border">
+                        <div class="flex items-center justify-around">
+                            <span class="text-2xl font-semibold">"cat"</span>
+                            <span class="text-gray-400 text-2xl">→</span>
+                            <div class="text-sm bg-gray-100 p-2 rounded">
+                                [0.2, 0.8, -0.1, ..., 0.5]
+                                <div class="text-xs text-gray-500 mt-1">A vector of 512 numbers</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <h4 class="text-2xl font-semibold mb-4 text-gray-700">Positional Encoding</h4>
+                    <p class="mb-6">
+                        The Attention mechanism processes words simultaneously and has no inherent sense of order. To fix this, we add a "positional encoding" vector to each word embedding. This vector is calculated using sine and cosine functions of different frequencies, giving each position in the sentence a unique numerical signature.
+                    </p>
+                    <div class="bg-white p-4 rounded-lg shadow-md border">
+                       <div class="chart-container h-64">
+                            <canvas id="positionalEncodingChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+             <div class="mt-12">
+                <h4 class="text-2xl font-semibold mb-4 text-gray-700 text-center">Code Explanation</h4>
+                <div class="max-w-3xl mx-auto">
+                    <div class="code-block">
+                        <span class="code-comment"># Step 1: Define the size of our word vectors (embeddings)</span>
+                        embedding_dim = 512
+                        <span class="code-comment"># Step 2: Define the maximum length of a sentence</span>
+                        max_sequence_length = 100
+
+                        <span class="code-comment"># Step 3: Create an embedding layer that maps word IDs to vectors</span>
+                        embedding_layer = Embedding(vocabulary_size, embedding_dim)
+
+                        <span class="code-comment"># Step 4: Create a positional encoding layer</span>
+                        positional_encoding_layer = PositionalEncoding(max_sequence_length, embedding_dim)
+
+                        <span class="code-comment"># --- How it's used ---</span>
+                        <span class="code-comment"># Input sentence is a sequence of word IDs, e.g., [10, 25, 4, 99]</span>
+                        input_word_ids = [...] 
+
+                        <span class="code-comment"># Convert word IDs into embedding vectors</span>
+                        word_embeddings = embedding_layer(input_word_ids)
+
+                        <span class="code-comment"># Add positional information to the word embeddings</span>
+                        final_input = word_embeddings + positional_encoding_layer()
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="attention" class="mb-24 scroll-mt-24">
+            <h3 class="text-3xl font-bold mb-6 text-center text-amber-800">Step 2: The Heart of the Transformer - Self-Attention</h3>
+             <p class="max-w-3xl mx-auto text-center mb-12 text-gray-600">
+                Self-Attention is the mechanism that allows the model to weigh the importance of different words in a sentence when processing a specific word. It helps the model understand context. For example, when processing the word "it" in "The animal didn't cross the street because it was too tired", attention helps the model understand that "it" refers to "animal".
+            </p>
+
+            <div class="bg-white p-8 rounded-lg shadow-xl border">
+                <h4 class="text-2xl font-semibold mb-2 text-gray-700 text-center">How It Works: Query, Key, Value</h4>
+                <p class="text-center max-w-2xl mx-auto mb-8">For each word, we create three vectors: a <span class="font-semibold text-blue-600">Query</span>, a <span class="font-semibold text-green-600">Key</span>, and a <span class="font-semibold text-purple-600">Value</span>. Think of it like searching in a library:</p>
+                <div class="grid md:grid-cols-3 gap-6 text-center mb-10">
+                    <div class="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                        <h5 class="font-bold text-blue-800">Query (Q)</h5>
+                        <p class="text-sm">The current word I'm focusing on. It's asking a question: "Who is relevant to me?"</p>
+                    </div>
+                    <div class="bg-green-50 p-4 rounded-lg border border-green-200">
+                        <h5 class="font-bold text-green-800">Key (K)</h5>
+                        <p class="text-sm">A label for all words in the sentence. It says, "This is what I have to offer." The Query is matched against all Keys.</p>
+                    </div>
+                    <div class="bg-purple-50 p-4 rounded-lg border border-purple-200">
+                        <h5 class="font-bold text-purple-800">Value (V)</h5>
+                        <p class="text-sm">The actual content of each word. Once the Query finds the best Key, we take the corresponding Value.</p>
+                    </div>
+                </div>
+
+                <h4 class="text-2xl font-semibold mt-12 mb-4 text-gray-700 text-center">Interactive Attention Demo</h4>
+                <p class="text-center max-w-2xl mx-auto mb-8">Click on a word in the sentence below to see its "attention scores" with other words. A darker highlight means a stronger connection. This simulates how the model focuses its attention to understand context.</p>
+
+                <div id="attention-demo-container" class="text-center text-2xl font-medium p-6 bg-amber-50 rounded-lg">
+                    <span class="interactive-word" data-word="the" data-scores='{"the": 0.1, "quick": 0.3, "brown": 0.2, "fox": 0.8, "jumps": 0.4, "over": 0.1, "lazy": 0.1, "dog": 0.5}'>The</span>
+                    <span class="interactive-word" data-word="quick" data-scores='{"the": 0.2, "quick": 1.0, "brown": 0.8, "fox": 0.7, "jumps": 0.3, "over": 0.1, "lazy": 0.1, "dog": 0.1}'>quick</span>
+                    <span class="interactive-word" data-word="brown" data-scores='{"the": 0.1, "quick": 0.8, "brown": 1.0, "fox": 0.7, "jumps": 0.2, "over": 0.1, "lazy": 0.1, "dog": 0.1}'>brown</span>
+                    <span class="interactive-word" data-word="fox" data-scores='{"the": 0.6, "quick": 0.7, "brown": 0.7, "fox": 1.0, "jumps": 0.9, "over": 0.3, "lazy": 0.4, "dog": 0.8}'>fox</span>
+                    <span class="interactive-word" data-word="jumps" data-scores='{"the": 0.2, "quick": 0.3, "brown": 0.2, "fox": 0.9, "jumps": 1.0, "over": 0.8, "lazy": 0.1, "dog": 0.5}'>jumps</span>
+                    <span class="interactive-word" data-word="over" data-scores='{"the": 0.1, "quick": 0.1, "brown": 0.1, "fox": 0.3, "jumps": 0.8, "over": 1.0, "lazy": 0.6, "dog": 0.7}'>over</span>
+                    <span class="interactive-word" data-word="the" data-scores='{"the": 0.1, "quick": 0.1, "brown": 0.1, "fox": 0.4, "jumps": 0.1, "over": 0.1, "lazy": 0.3, "dog": 0.8}'>the</span>
+                    <span class="interactive-word" data-word="lazy" data-scores='{"the": 0.1, "quick": 0.1, "brown": 0.1, "fox": 0.4, "jumps": 0.1, "over": 0.6, "lazy": 1.0, "dog": 0.9}'>lazy</span>
+                    <span class="interactive-word" data-word="dog" data-scores='{"the": 0.5, "quick": 0.1, "brown": 0.1, "fox": 0.8, "jumps": 0.5, "over": 0.7, "lazy": 0.9, "dog": 1.0}'>dog</span>
+                </div>
+            </div>
+
+            <div class="mt-12">
+                <h4 class="text-2xl font-semibold mb-4 text-gray-700 text-center">Code Explanation</h4>
+                <div class="max-w-3xl mx-auto">
+                    <div class="code-block">
+                        <span class="code-comment"># Input is the final tensor from Step 1 (word_embeddings + positional_encoding)</span>
+                        input_tensor = final_input
+
+                        <span class="code-comment"># Step 1: Create Q, K, V vectors by multiplying the input by weight matrices</span>
+                        queries = input_tensor * W_query
+                        keys = input_tensor * W_key
+                        values = input_tensor * W_value
+
+                        <span class="code-comment"># Step 2: Calculate attention scores. How much should each word focus on every other word?</span>
+                        <span class="code-comment"># This is done by matrix multiplying queries with the transpose of keys</span>
+                        scores = matrix_multiply(queries, transpose(keys))
+                        
+                        <span class="code-comment"># Step 3: Scale the scores to stabilize training. Divide by square root of key dimension.</span>
+                        scores = scores / sqrt(key_dimension)
+
+                        <span class="code-comment"># Step 4: Apply softmax to get probabilities (weights). This makes all scores add up to 1.</span>
+                        attention_weights = softmax(scores)
+
+                        <span class="code-comment"># Step 5: Multiply the weights by the Values to get the final output.</span>
+                        <span class="code-comment"># This emphasizes words with high scores and diminishes words with low scores.</span>
+                        output = matrix_multiply(attention_weights, values)
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="architecture" class="mb-24 scroll-mt-24">
+            <h3 class="text-3xl font-bold mb-6 text-center text-amber-800">Step 3: Building The Architecture</h3>
+            <p class="max-w-3xl mx-auto text-center mb-12 text-gray-600">
+                The full Transformer architecture stacks these self-attention layers along with other components into "Encoder" and "Decoder" blocks.
+            </p>
+            <div class="grid md:grid-cols-2 gap-12">
+                <div class="bg-sky-50 p-6 rounded-lg border border-sky-200">
+                    <h4 class="text-2xl font-semibold mb-4 text-sky-800">An Encoder Block</h4>
+                    <p class="mb-6">Each encoder block has two main parts:</p>
+                    <ol class="list-decimal list-inside space-y-4">
+                        <li>
+                            <span class="font-semibold">Multi-Head Attention:</span> This is just the Self-Attention mechanism we discussed, but run multiple times in parallel ("heads"). Each head can learn different types of relationships between words. The results are then combined.
+                        </li>
+                        <li>
+                            <span class="font-semibold">Feed-Forward Network:</span> A simple neural network applied to each word's vector individually. It processes the output of the attention layer further.
+                        </li>
+                    </ol>
+                    <p class="mt-4 text-sm">Each of these two parts also has a "Residual Connection" (adding the input to the output) and "Layer Normalization", which helps stabilize training.</p>
+                </div>
+                <div class="bg-rose-50 p-6 rounded-lg border border-rose-200">
+                    <h4 class="text-2xl font-semibold mb-4 text-rose-800">A Decoder Block</h4>
+                    <p class="mb-6">The decoder block is similar but has three main parts:</p>
+                     <ol class="list-decimal list-inside space-y-4">
+                        <li>
+                            <span class="font-semibold">Masked Multi-Head Attention:</span> This is self-attention on the text generated so far. It's "masked" to prevent the model from cheating by looking at future words it hasn't predicted yet.
+                        </li>
+                        <li>
+                            <span class="font-semibold">Encoder-Decoder Attention:</span> Here, the Queries come from the decoder's masked attention layer, but the Keys and Values come from the final output of the <span class="font-semibold text-sky-700">Encoder</span>. This is the crucial step where the decoder looks at the input sentence to generate the best next word.
+                        </li>
+                        <li>
+                            <span class="font-semibold">Feed-Forward Network:</span> Same as in the encoder.
+                        </li>
+                    </ol>
+                </div>
+            </div>
+        </section>
+
+        <section id="output" class="mb-24 scroll-mt-24">
+            <h3 class="text-3xl font-bold mb-6 text-center text-amber-800">Step 4: The Final Output</h3>
+            <p class="max-w-3xl mx-auto text-center mb-12 text-gray-600">
+                After the final decoder block processes the information, we need to turn its output vector into a predicted word. This is done with a final Linear layer and a Softmax function.
+            </p>
+            <div class="grid md:grid-cols-2 gap-12 items-center">
+                 <div>
+                    <h4 class="text-2xl font-semibold mb-4 text-gray-700">Linear & Softmax</h4>
+                    <p class="mb-4">
+                        <span class="font-semibold">1. Linear Layer:</span> This is a fully connected neural network layer that takes the vector from the decoder and projects it into a much larger vector, with a size equal to our entire vocabulary (e.g., 50,000 words). Each element of this vector is a score (a "logit") for a specific word.
+                    </p>
+                     <p>
+                        <span class="font-semibold">2. Softmax Function:</span> The softmax function takes this long vector of scores and turns them into probabilities, all summing to 1. The word with the highest probability is our final prediction for the next word in the sequence. This process is repeated until a special "end of sentence" token is generated.
+                    </p>
+                </div>
+                 <div class="bg-white p-4 rounded-lg shadow-md border">
+                       <div class="chart-container h-80">
+                            <canvas id="softmaxChart"></canvas>
+                        </div>
+                    </div>
+            </div>
+             <div class="mt-12">
+                <h4 class="text-2xl font-semibold mb-4 text-gray-700 text-center">Code Explanation</h4>
+                <div class="max-w-3xl mx-auto">
+                    <div class="code-block">
+                        <span class="code-comment"># Output from the final decoder block</span>
+                        decoder_output = [...]
+
+                        <span class="code-comment"># Step 1: Define a linear layer that maps the decoder output size to the vocabulary size</span>
+                        linear_layer = Linear(embedding_dim, vocabulary_size)
+
+                        <span class="code-comment"># Step 2: Pass the decoder output through the linear layer to get scores for each word</span>
+                        logits = linear_layer(decoder_output)
+
+                        <span class="code-comment"># Step 3: Apply the softmax function to convert scores into probabilities</span>
+                        probabilities = softmax(logits)
+
+                        <span class="code-comment"># Step 4: Choose the word with the highest probability as our prediction</span>
+                        predicted_word_id = argmax(probabilities)
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="llm-chat" class="mb-24 scroll-mt-24">
+            <div class="bg-gray-100 p-8 rounded-lg shadow-xl">
+                <h3 class="text-3xl font-bold mb-6 text-center text-amber-800">Ask the AI a Question about Transformers ✨</h3>
+                <p class="max-w-3xl mx-auto text-center mb-8 text-gray-600">
+                    Curious about a specific term or concept? Ask a question below and get an answer generated by the Gemini model.
+                </p>
+                <div class="max-w-3xl mx-auto">
+                    <div id="chat-history" class="chat-container"></div>
+                    <div id="loading-indicator" class="text-center text-sm text-gray-500 mt-4">Generating response...</div>
+                    <form id="chat-form" class="mt-4 flex gap-2">
+                        <input type="text" id="user-input" placeholder="e.g., What is a residual connection?" class="flex-grow p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
+                        <button type="submit" class="bg-amber-600 text-white p-3 rounded-lg font-semibold hover:bg-amber-700 transition duration-200">Ask</button>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+    </main>
+    <footer class="text-center py-8 border-t border-gray-200 bg-white">
+        <p class="text-gray-500">A simplified, interactive explanation of "Attention Is All You Need".</p>
+    </footer>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    
+    const navLinks = document.querySelectorAll('.nav-link');
+    const sections = document.querySelectorAll('main section');
+
+    const observerOptions = {
+        root: null,
+        rootMargin: '0px',
+        threshold: 0.4
+    };
+
+    const sectionObserver = new IntersectionObserver((entries, observer) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                navLinks.forEach(link => {
+                    link.classList.remove('active');
+                    if (link.getAttribute('href').substring(1) === entry.target.id) {
+                        link.classList.add('active');
+                    }
+                });
+            }
+        });
+    }, observerOptions);
+
+    sections.forEach(section => {
+        sectionObserver.observe(section);
+    });
+
+    navLinks.forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            e.preventDefault();
+            document.querySelector(this.getAttribute('href')).scrollIntoView({
+                behavior: 'smooth'
+            });
+        });
+    });
+
+    if (document.getElementById('positionalEncodingChart')) {
+        const posCtx = document.getElementById('positionalEncodingChart').getContext('2d');
+        const positions = Array.from({ length: 50 }, (_, i) => i);
+        new Chart(posCtx, {
+            type: 'line',
+            data: {
+                labels: positions,
+                datasets: [{
+                    label: 'Sin (Dimension 4)',
+                    data: positions.map(pos => Math.sin(pos / (10000 ** ((2 * 4) / 512)))),
+                    borderColor: 'rgba(59, 130, 246, 0.8)',
+                    tension: 0.1,
+                    borderWidth: 2,
+                    pointRadius: 0,
+                }, {
+                    label: 'Cos (Dimension 5)',
+                    data: positions.map(pos => Math.cos(pos / (10000 ** ((2 * 5) / 512)))),
+                    borderColor: 'rgba(239, 68, 68, 0.8)',
+                    tension: 0.1,
+                    borderWidth: 2,
+                    pointRadius: 0,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Example Positional Encoding Sine/Cosine Waves'
+                    },
+                    legend: {
+                        position: 'bottom',
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        ticks: {
+                            maxTicksLimit: 5
+                        }
+                    },
+                    x: {
+                         title: {
+                             display: true,
+                             text: 'Token Position in Sentence'
+                         }
+                    }
+                }
+            }
+        });
+    }
+
+    if (document.getElementById('softmaxChart')) {
+        const softmaxCtx = document.getElementById('softmaxChart').getContext('2d');
+        new Chart(softmaxCtx, {
+            type: 'bar',
+            data: {
+                labels: ['a', 'animal', 'ate', 'is', 'the', 'tired', 'was'],
+                datasets: [{
+                    label: 'Next Word Probability',
+                    data: [0.05, 0.65, 0.02, 0.03, 0.15, 0.08, 0.02],
+                    backgroundColor: [
+                        'rgba(251, 191, 36, 0.2)',
+                        'rgba(251, 191, 36, 1)',
+                        'rgba(251, 191, 36, 0.2)',
+                        'rgba(251, 191, 36, 0.2)',
+                        'rgba(251, 191, 36, 0.2)',
+                        'rgba(251, 191, 36, 0.2)',
+                        'rgba(251, 191, 36, 0.2)',
+                    ],
+                    borderColor: 'rgba(217, 119, 6, 1)',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: 'Softmax Output Probabilities'
+                    },
+                    legend: {
+                        display: false
+                    }
+                },
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        title: {
+                            display: true,
+                            text: 'Probability'
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    const interactiveWords = document.querySelectorAll('.interactive-word');
+    interactiveWords.forEach(word => {
+        word.addEventListener('click', () => {
+            const currentScores = JSON.parse(word.dataset.scores);
+            
+            interactiveWords.forEach(w => w.classList.remove('selected'));
+            word.classList.add('selected');
+
+            interactiveWords.forEach(targetWord => {
+                let targetKey = targetWord.dataset.word;
+                let score = currentScores[targetKey] || 0;
+                
+                targetWord.style.backgroundColor = `rgba(251, 191, 36, ${score})`;
+                targetWord.style.color = score > 0.5 ? '#422006' : '#4A4A4A';
+            });
+        });
+    });
+
+    const chatForm = document.getElementById('chat-form');
+    const userInput = document.getElementById('user-input');
+    const chatHistory = document.getElementById('chat-history');
+    const loadingIndicator = document.getElementById('loading-indicator');
+
+    const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=`;
+
+    let chatSessionHistory = [];
+
+    const addMessage = (text, sender) => {
+        const messageDiv = document.createElement('div');
+        messageDiv.classList.add('chat-message', sender === 'user' ? 'user-message' : 'bot-message');
+        messageDiv.textContent = text;
+        chatHistory.appendChild(messageDiv);
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+    };
+
+    chatForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const userQuery = userInput.value.trim();
+        if (!userQuery) return;
+
+        addMessage(userQuery, 'user');
+        userInput.value = '';
+        loadingIndicator.style.display = 'block';
+
+        chatSessionHistory.push({ role: 'user', parts: [{ text: userQuery }] });
+
+        const payload = {
+            contents: chatSessionHistory,
+            systemInstruction: {
+                parts: [{ text: "You are a friendly, concise, and knowledgeable AI expert. Your role is to answer questions about the Transformer model architecture and related concepts, like deep learning and natural language processing. Do not answer questions that are not related to these topics. Keep your answers brief and easy to understand for a beginner." }]
+            }
+        };
+
+        try {
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                throw new Error(`API error: ${response.status} ${response.statusText}`);
+            }
+
+            const result = await response.json();
+            const botResponse = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+            if (botResponse) {
+                addMessage(botResponse, 'bot');
+                chatSessionHistory.push({ role: 'model', parts: [{ text: botResponse }] });
+            } else {
+                addMessage("I'm sorry, I couldn't generate a response. Please try again.", 'bot');
+            }
+        } catch (error) {
+            console.error('API call failed:', error);
+            addMessage("An error occurred. Please try again later.", 'bot');
+        } finally {
+            loadingIndicator.style.display = 'none';
+        }
+    });
+});
+</script>
+</body>
+</html>
